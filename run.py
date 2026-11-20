@@ -16,8 +16,14 @@ from img_to_stl.cli import main  # noqa: E402
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if args and args[0] in ("projeto", "projetos"):
-        sys.exit(main(args))             # comandos por objeto: sem interação
-    if "--auto" not in args and "--interativo" not in args and "-i" not in args:
-        args.append("--interativo")      # IDEs nem sempre se declaram terminal: força o modo interativo
-    sys.exit(main(args))
+    try:
+        if args and args[0] in ("projeto", "projetos"):
+            sys.exit(main(args))             # comandos por objeto: sem interação
+        if "--auto" not in args and "--interativo" not in args and "-i" not in args:
+            args.append("--interativo")      # IDEs nem sempre se declaram terminal: força o modo interativo
+        sys.exit(main(args))
+    except(KeyboardInterrupt):
+        print("\n")
+        print("Interrompido pelo usuário.")
+        print("Até logo!")
+        quit()
