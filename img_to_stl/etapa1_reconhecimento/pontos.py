@@ -17,9 +17,9 @@ from .modelos import CLASSE_MULTIPLO, CLASSE_TRIPLICE, InterestPoint
 # --------------------------------------------------------------------------- #
 # Pontos tríplices / múltiplos
 # --------------------------------------------------------------------------- #
-def junction_points(chains: List[Chain], to_mm, min_regions: int, merge_dist_mm: float) -> List[Tuple[float, float, Tuple[int, ...]]]:
+def junction_points(chains: List[Chain], min_regions: int, merge_dist_px: float) -> List[Tuple[float, float, Tuple[int, ...]]]:
     """Vértices da rede de fronteiras onde se encontram >= min_regions regiões (a moldura externa
-    não conta como região). Junções muito próximas viram uma só. Retorna (x_mm, y_mm, regiões)."""
+    não conta como região). Junções muito próximas viram uma só. Retorna (x_px, y_px, regiões)."""
     verts: Dict[Tuple[float, float], set] = {}
     for c in chains:
         if c.closed:
@@ -30,7 +30,7 @@ def junction_points(chains: List[Chain], to_mm, min_regions: int, merge_dist_mm:
     cand = [(k, r) for k, r in verts.items() if len(r) >= min_regions]
     if not cand:
         return []
-    xy = to_mm(np.array([k for k, _ in cand], dtype=float))
+    xy = np.array([k for k, _ in cand], dtype=float)
     regs = [tuple(sorted(r)) for _, r in cand]
 
     parent = list(range(len(xy)))
@@ -41,7 +41,7 @@ def junction_points(chains: List[Chain], to_mm, min_regions: int, merge_dist_mm:
             a = parent[a]
         return a
 
-    for a, b in cKDTree(xy).query_pairs(merge_dist_mm):
+    for a, b in cKDTree(xy).query_pairs(merge_dist_px):
         parent[find(a)] = find(b)
     groups: Dict[int, List[int]] = {}
     for i in range(len(xy)):
@@ -52,7 +52,7 @@ def junction_points(chains: List[Chain], to_mm, min_regions: int, merge_dist_mm:
         c = xy[members].mean(axis=0)
         rset = tuple(sorted(set(r for m in members for r in regs[m])))
         out.append((float(c[0]), float(c[1]), rset))
-    out.sort(key=lambda t: (-len(t[2]), t[1], t[0]))
+    out.sort(key=lambda t: (-len(t[2]), -t[1], t[0]))      # de baixo para cima na imagem, como antes
     return out
 
 
@@ -63,14 +63,13 @@ def junction_class(n_regions: int) -> str:
 # --------------------------------------------------------------------------- #
 # Pontos de interesse: marcadores coloridos na imagem
 # --------------------------------------------------------------------------- #
-def detect_markers(rgb: np.ndarray, markers: Sequence[Dict[str, Any]], mm_per_px: float,
-                   max_area_mm2: float) -> Tuple[List[Tuple[str, float, float]], np.ndarray]:
+def detect_markers(rgb: np.ndarray, markers: Sequence[Dict[str, Any]],
+                   max_px: float) -> Tuple[List[Tuple[str, float, float]], np.ndarray]:
     """Acha bolinhas da cor de cada marcador. Retorna ([(classe, x_px, y_px)], máscara a apagar).
     `rgb` é a imagem de trabalho (altura x largura x 3, uint8); x_px,y_px no centro do marcador."""
     lab = cv2.cvtColor(rgb.astype(np.float32) / 255.0, cv2.COLOR_RGB2Lab)
     erase = np.zeros(rgb.shape[:2], np.uint8)
     found: List[Tuple[str, float, float]] = []
-    max_px = max_area_mm2 / mm_per_px ** 2
     for m in markers:
         target = rgb_to_lab(m["cor"])
         tol = float(m.get("tolerancia", 30.0))
@@ -96,10 +95,10 @@ def inpaint(rgb: np.ndarray, erase: np.ndarray) -> np.ndarray:
 # --------------------------------------------------------------------------- #
 # Pontos de interesse: arquivo .json / .csv
 # --------------------------------------------------------------------------- #
-def load_points_file(path: str, size_mm: Tuple[float, float],
-                     image_size_px: Tuple[int, int]) -> List[Tuple[str, Optional[str], float, float]]:
-    """Lê (classe, nome, x_mm, y_mm). Aceita x_px/y_px (pixels da imagem ORIGINAL, origem no canto
-    superior esquerdo) ou x_mm/y_mm (mm da peça, origem no canto inferior esquerdo)."""
+def load_points_file(path: str, original_px: Tuple[int, int],
+                     work_px: Tuple[int, int]) -> List[Tuple[str, Optional[str], float, float]]:
+    """Lê (classe, nome, x, y) com x,y em pixels da imagem de TRABALHO. No arquivo, as coordenadas
+    (`x_px`, `y_px`) são pixels da imagem ORIGINAL, origem no canto superior esquerdo."""
     if path.lower().endswith(".csv"):
         with open(path, newline="", encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
@@ -107,16 +106,17 @@ def load_points_file(path: str, size_mm: Tuple[float, float],
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         rows = data["pontos"] if isinstance(data, dict) else data
-    W, H = size_mm
-    w0, h0 = image_size_px
+    w0, h0 = original_px
+    w, h = work_px
     out = []
     for r in rows:
         classe = str(r.get("classe") or "ponto")
         nome = r.get("nome") or None
-        if r.get("x_mm") not in (None, "") and r.get("y_mm") not in (None, ""):
-            x, y = float(r["x_mm"]), float(r["y_mm"])
-        elif r.get("x_px") not in (None, "") and r.get("y_px") not in (None, ""):
-            x, y = float(r["x_px"]) / w0 * W, H - float(r["y_px"]) / h0 * H
+        if r.get("x_px") not in (None, "") and r.get("y_px") not in (None, ""):
+            x, y = float(r["x_px"]) / w0 * w, float(r["y_px"]) / h0 * h
+        elif r.get("x_mm") not in (None, "") or r.get("y_mm") not in (None, ""):
+            raise ValueError(f"{path}: x_mm/y_mm não valem mais na etapa 1 (ela não conhece mm). "
+                             f"Use x_px/y_px, em pixels da imagem original: {r}")
         else:
             raise ValueError(f"Ponto sem coordenadas em {path}: {r}")
         out.append((classe, nome, x, y))

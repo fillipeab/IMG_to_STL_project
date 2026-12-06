@@ -21,37 +21,35 @@ from .config import PipelineConfig
 from .etapa1_reconhecimento.config import AJUDA as AJUDA1
 from .etapa2_texturas.biblioteca import TextureLibrary
 from .etapa2_texturas.config import AJUDA as AJUDA2
-from .etapa2_texturas.texturas_arquivo import set_entry
 from .etapa2_texturas.pipeline import apply_background
 from .pipeline import PASTA_ETAPA1, PASTA_ETAPA2, ImageToStl
 
 # Parâmetros agrupados por assunto (o grupo "Avançado" recebe todos os que sobram)
 GRUPOS1: List[Tuple[str, List[str]]] = [
-    ("Tamanho e regiões", ["width_mm", "max_regions", "color_tolerance", "min_region_area_mm2", "min_region_thickness_mm"]),
+    ("Regiões", ["max_regions", "color_tolerance", "min_region_area_pct", "min_region_thickness_pct"]),
     ("Famílias e fundo", ["family_tolerance", "ignore_color", "ignore_tolerance"]),
-    ("Fronteiras", ["min_border_length_mm", "smooth_sigma_mm", "outer_frame"]),
+    ("Fronteiras", ["min_border_length_pct", "smooth_sigma_pct", "outer_frame"]),
     ("Pontos de interesse", ["point_markers", "points_file"]),
 ]
 GRUPOS2: List[Tuple[str, List[str]]] = [
-    ("Base e resolução", ["resolution_mm", "base_thickness_mm", "base_mode", "base_regions", "frame_cord"]),
+    ("Escala, base e resolução", ["width_mm", "resolution_mm", "base_thickness_mm", "base_mode", "base_regions", "frame_cord"]),
     ("Texturas", ["texture_amplitude_mm", "smooth_region", "default_textures", "texture_dir", "exclusion_texture_scale"]),
     ("Cordão das fronteiras", ["border_width_mm", "border_height_mm", "border_exclusion_mm"]),
     ("Pontos", ["point_shape", "point_size_mm", "point_height_mm", "model_triple_points", "model_multiple_points"]),
 ]
 # Os poucos parâmetros que aparecem logo ao abrir cada etapa
-PRINCIPAIS1 = ["width_mm", "max_regions", "color_tolerance", "ignore_color"]
-PRINCIPAIS2 = ["resolution_mm", "base_thickness_mm", "base_mode", "texture_amplitude_mm", "smooth_region"]
+PRINCIPAIS1 = ["max_regions", "color_tolerance", "ignore_color"]
+PRINCIPAIS2 = ["width_mm", "resolution_mm", "base_thickness_mm", "base_mode", "texture_amplitude_mm", "smooth_region"]
 ROTULOS = {
     "width_mm": "Largura da peça (mm)", "max_regions": "Máximo de regiões", "color_tolerance": "Tolerância de cor (ΔE)",
-    "min_region_area_mm2": "Área mínima de região (mm²)", "min_region_thickness_mm": "Espessura mínima de região (mm)",
+    "min_region_area_pct": "Área mínima de região (% da imagem)", "min_region_thickness_pct": "Espessura mínima de região (% da largura)",
     "family_tolerance": "Tolerância de cor das famílias", "ignore_color": "Cor de fundo (RGB)",
-    "ignore_tolerance": "Tolerância da cor de fundo", "min_border_length_mm": "Fronteira mínima (mm)",
-    "smooth_sigma_mm": "Suavização das curvas (mm)", "outer_frame": "Moldura externa",
+    "ignore_tolerance": "Tolerância da cor de fundo", "min_border_length_pct": "Fronteira mínima (% da largura)",
+    "smooth_sigma_pct": "Suavização das curvas (% da largura)", "outer_frame": "Moldura externa",
     "point_markers": "Marcadores de pontos (cores)", "points_file": "Arquivo de pontos",
     "resolution_mm": "Resolução da grade (mm)", "base_thickness_mm": "Espessura da base (mm)",
     "base_mode": "Formato da base", "base_regions": "Regiões da base (silhueta)", "frame_cord": "Cordão da moldura",
-    "texture_amplitude_mm": "Altura das texturas (mm)", "default_textures": "Texturas sugeridas", "smooth_region": "Região lisa (externa/maior/nenhuma)",
-    "merge_regions": "Fusões de regiões",
+    "texture_amplitude_mm": "Altura das texturas (mm)", "default_textures": "Texturas sugeridas", "smooth_region": "Região lisa (auto/nenhuma/nome)",
     "texture_dir": "Pasta de texturas próprias", "exclusion_texture_scale": "Escala da textura nas bordas",
     "border_width_mm": "Largura do cordão (mm)", "border_height_mm": "Altura do cordão (mm)",
     "border_exclusion_mm": "Faixa livre junto ao cordão (mm)", "point_shape": "Forma dos pontos",
@@ -59,10 +57,10 @@ ROTULOS = {
     # avançados (etapa 1)
     "work_max_px": "Resolução de trabalho (px)", "denoise_iterations": "Passadas do filtro de ruído",
     "denoise_sigma_color": "Filtro: tolerância de cor", "denoise_sigma_space": "Filtro: vizinhança (px)",
-    "n_color_clusters": "Cores iniciais (k-means)", "simplify_tol_mm": "Simplificação das curvas (mm)",
-    "triple_min_regions": "Regiões mínimas num ponto tríplice", "triple_merge_dist_mm": "Distância p/ unir tríplices (mm)",
-    "marker_max_area_mm2": "Área máxima de um marcador (mm²)", "negatives_px_per_mm": "Negativos: pixels por mm",
-    "negatives_line_mm": "Negativos: espessura da linha (mm)", "negatives_point_radius_mm": "Negativos: raio dos pontos (mm)",
+    "n_color_clusters": "Cores iniciais (k-means)", "simplify_tol_pct": "Simplificação das curvas (% da largura)",
+    "triple_min_regions": "Regiões mínimas num ponto tríplice", "triple_merge_dist_pct": "Distância p/ unir tríplices (% da largura)",
+    "marker_max_area_pct": "Área máxima de um marcador (% da imagem)",
+    "negatives_line_px": "Negativos: espessura da linha (px)", "negatives_point_radius_px": "Negativos: raio dos pontos (px)",
     "random_seed": "Semente aleatória",
     # avançados (etapa 2)
     "ridge_profile": "Perfil dos traços", "apex_round_mm": "Arredondamento da ponta (mm)",
@@ -217,8 +215,9 @@ def show_stage1(pmap, proj: str, out: Callable[[str], None]) -> None:
 
 def show_regions(pmap, out: Callable[[str], None]) -> None:
     out("")
+    total = float(sum(r.area_px for r in pmap.regions)) or 1.0
     for r in pmap.regions:
-        out(f"  {r.id:2d}) {r.name:<20} família {r.family:<3}{r.area_mm2:7.0f} mm²" + ("   [fundo]" if r.ignored else ""))
+        out(f"  {r.id:2d}) {r.name:<20} família {r.family:<3}{100 * r.area_px / total:6.2f}%" + ("   [fundo]" if r.ignored else ""))
 
 
 def confirm_fusion(pmap, entry, ask, out):
@@ -261,7 +260,7 @@ def merge_dialog(app: ImageToStl, proj: str, pmap, ask, out):
     show_regions(pmap, out)
     out("")
     out("  Escolha: números ou nomes (ex.: 3 7) · ou um critério:")
-    out("    parecidas 8 = junta vizinhas com cor parecida (ΔE < 8) · menores 50 = junta as < 50 mm² na vizinha parecida")
+    out("    parecidas 8 = junta vizinhas com cor parecida (ΔE < 8) · menores 0.5 = junta as < 0,5 % da área da imagem na vizinha parecida")
     out("    familia = junta irmãs que se tocam · cor verde = junta as regiões dessa cor")
     resp = ask("Fundir (Enter = cancelar): ").strip()
     if not resp:
@@ -350,7 +349,7 @@ def edit_textures(path: str, pmap, app: ImageToStl, ask, out) -> None:
                 show_catalog(out)
                 continue
             try:
-                set_entry(path, name, spec, pmap, amp)
+                app.etapa2().editar_textura(pmap, os.path.dirname(path), name, spec)
                 break
             except (ValueError, KeyError) as e:
                 out(f"  Não aceito: {e}")
@@ -580,8 +579,8 @@ def interactive_session(image_path: Optional[str], app: ImageToStl, proj: Option
     out("\n  Gerando o STL...")
     e2 = app.etapa2()
     with _quiet(app) as captured:
-        e2.log = captured.append
-        e2.run(pmap, out_dir, stl_path)
+        app.run_etapa2(proj, pmap)
+        app.run_etapa3(proj)
     out(f"\n  ✓ STL pronto: {stl_path}")
     _warnings_line(captured, os.path.join(out_dir, "relatorio.txt"), out)
     out(f"  Para mudar as texturas depois: menu → opção 2 (ou edite {os.path.join(out_dir, 'texturas.json')}).")

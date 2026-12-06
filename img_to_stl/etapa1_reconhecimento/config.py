@@ -10,9 +10,7 @@ from . import parametros as P
 
 @dataclass
 class Etapa1Config:
-    # --- escala ---
-    # Largura final da peça em mm; a altura segue a proporção da imagem. [parametros.py]
-    width_mm: float = P.LARGURA_PECA_MM
+    # --- imagem de trabalho ---
     # Lado maior (px) da imagem usada nos cálculos. Imagens maiores são reduzidas.
     work_max_px: int = 1200
 
@@ -26,40 +24,35 @@ class Etapa1Config:
     n_color_clusters: int = 16
     color_tolerance: float = P.TOLERANCIA_COR
     max_regions: int = P.MAX_REGIOES
-    min_region_area_mm2: float = P.AREA_MIN_REGIAO_MM2
-    min_region_thickness_mm: float = P.ESPESSURA_MIN_REGIAO_MM
+    min_region_area_pct: float = P.AREA_MIN_REGIAO_PCT
+    min_region_thickness_pct: float = P.ESPESSURA_MIN_REGIAO_PCT
     # Cor RGB do "fundo" (ex.: (255, 255, 255)): a região dessa cor fica lisa na etapa 2 e,
     # com base "silhueta", fica fora da peça. None = nenhuma.
     ignore_color: Optional[Tuple[int, int, int]] = None
     ignore_tolerance: float = 15.0
 
-    # Fusões pedidas pelo usuário, aplicadas em ordem sobre o resultado já existente. Cada item é uma
-    # lista de números de região ([3, 7]) ou um critério: "familia", "menores=50", "cor=verde,lilas".
-    merge_regions: List[Any] = field(default_factory=list)
-
     # --- famílias ("regiões irmãs") ---
     family_tolerance: float = P.FAMILIA_TOLERANCIA_COR
 
     # --- fronteiras ---
-    min_border_length_mm: float = P.COMPRIMENTO_MIN_FRONTEIRA_MM
-    smooth_sigma_mm: float = P.SUAVIZACAO_CURVAS_MM
-    simplify_tol_mm: float = 0.12
+    min_border_length_pct: float = P.COMPRIMENTO_MIN_FRONTEIRA_PCT
+    smooth_sigma_pct: float = P.SUAVIZACAO_CURVAS_PCT
+    simplify_tol_pct: float = P.SIMPLIFICACAO_CURVAS_PCT
     outer_frame: bool = P.MOLDURA_EXTERNA
 
     # --- pontos tríplices ---
     triple_min_regions: int = P.TRIPLICE_MIN_REGIOES
-    triple_merge_dist_mm: float = P.TRIPLICE_DIST_FUSAO_MM
+    triple_merge_dist_pct: float = P.TRIPLICE_DIST_FUSAO_PCT
 
     # --- pontos de interesse ---
     # Lista de {"classe": ..., "cor": [r,g,b], "tolerancia": ΔE}. Ver parametros.py.
     point_markers: List[Dict[str, Any]] = field(default_factory=lambda: list(P.MARCADORES_PONTOS))
     points_file: Optional[str] = P.ARQUIVO_PONTOS
-    marker_max_area_mm2: float = P.MARCADOR_AREA_MAX_MM2
+    marker_max_area_pct: float = P.MARCADOR_AREA_MAX_PCT
 
     # --- negativos ---
-    negatives_px_per_mm: float = P.NEGATIVOS_PX_POR_MM
-    negatives_line_mm: float = P.NEGATIVOS_LINHA_MM
-    negatives_point_radius_mm: float = P.NEGATIVOS_PONTO_RAIO_MM
+    negatives_line_px: int = P.NEGATIVOS_LINHA_PX
+    negatives_point_radius_px: int = P.NEGATIVOS_PONTO_RAIO_PX
 
     random_seed: int = 0
 
@@ -69,7 +62,7 @@ class Etapa1Config:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Etapa1Config":
-        return dataclass_from_dict(cls, data, tuple_fields=("ignore_color",))
+        return dataclass_from_dict(cls, converter_legado(data)[0], tuple_fields=("ignore_color",))
 
     @classmethod
     def from_json(cls, path: str) -> "Etapa1Config":
@@ -77,7 +70,6 @@ class Etapa1Config:
 
 
 AJUDA: Dict[str, str] = {
-    "width_mm": "Largura final da peça em mm; a altura segue a proporção da imagem.",
     "work_max_px": "Lado maior (pixels) da imagem usada nos cálculos. Maior = contornos mais finos, mais lento.",
     "denoise_iterations": "Passadas do filtro bilateral que suaviza cores sem borrar bordas. 0 desliga.",
     "denoise_sigma_color": "Quanto dois tons podem diferir e ainda serem misturados pelo filtro.",
@@ -85,23 +77,55 @@ AJUDA: Dict[str, str] = {
     "n_color_clusters": "Cores iniciais do k-means, antes das fusões. Mantenha >= max_regions.",
     "color_tolerance": "Grau de semelhança (delta E, Lab): vizinhas mais parecidas que isso viram uma região.",
     "max_regions": "Teto de regiões; se houver mais, funde as mais parecidas até caber.",
-    "min_region_area_mm2": "Regiões menores (mm2) são absorvidas pela vizinha de cor mais próxima.",
-    "min_region_thickness_mm": "Traços/regiões mais finos que isso (mm) são apagados e preenchidos pela vizinhança. 0 = desligado.",
-    "merge_regions": "Fusões pedidas por você, em ordem. Cada item: lista de números de região ([3, 7]) ou critério: \"familia\" (irmãs que se tocam), \"menores=50\" (regiões < 50 mm² vão para a vizinha mais parecida), \"cor=verde,lilas\" (regiões de mesma cor viram uma). Números valem para o resultado do momento: se mudar outros parâmetros, confira.",
+    "min_region_area_pct": "Regiões menores (% da área da imagem) são absorvidas pela vizinha de cor mais próxima.",
+    "min_region_thickness_pct": "Traços/regiões mais finos que isso (% da largura da imagem) são apagados e preenchidos pela vizinhança. 0 = desligado.",
     "ignore_color": "Cor RGB de fundo, ex.: [255, 255, 255]. null = nenhuma.",
     "ignore_tolerance": "Quão próxima (delta E) uma região precisa ser de ignore_color para contar como fundo.",
     "family_tolerance": "Regiões com delta E menor que isso (vizinhas ou não) são 'irmãs' (mesma família). 0 = sem famílias.",
-    "min_border_length_mm": "Fronteira mais curta que isso (mm) é encolhida: as duas junções viram uma só.",
-    "smooth_sigma_mm": "Suavização das curvas (mm). Maior = mais redondo.",
-    "simplify_tol_mm": "Simplificação Douglas-Peucker (mm). Maior = menos pontos na curva.",
+    "min_border_length_pct": "Fronteira mais curta que isso (% da largura) é encolhida: as duas junções viram uma só.",
+    "smooth_sigma_pct": "Suavização das curvas (% da largura). Maior = mais redondo.",
+    "simplify_tol_pct": "Simplificação Douglas-Peucker (% da largura). Maior = menos pontos na curva.",
     "outer_frame": "true = fronteira também em volta de toda a peça.",
     "triple_min_regions": "Nº mínimo de regiões que se encontram num ponto tríplice (3 = junção em Y).",
-    "triple_merge_dist_mm": "Junções mais próximas que isso (mm) viram um ponto só.",
+    "triple_merge_dist_pct": "Junções mais próximas que isso (% da largura) viram um ponto só.",
     "point_markers": "Marcadores de pontos de interesse na imagem: [{\"classe\": \"capital\", \"cor\": [255,0,0], \"tolerancia\": 30}].",
-    "points_file": "Arquivo .json/.csv com pontos de interesse (classe, nome, x_px, y_px ou x_mm, y_mm). null = nenhum.",
-    "marker_max_area_mm2": "Manchas de cor maiores que isso (mm2) não são tratadas como marcador.",
-    "negatives_px_per_mm": "Resolução dos negativos (pixels por mm).",
-    "negatives_line_mm": "Espessura (mm) da linha nas imagens de fronteiras.",
-    "negatives_point_radius_mm": "Raio (mm) da marca de cada ponto nas imagens de pontos.",
+    "points_file": "Arquivo .json/.csv com pontos de interesse (classe, nome, x_px, y_px da imagem original). null = nenhum.",
+    "marker_max_area_pct": "Manchas de cor maiores que isso (% da área da imagem) não são tratadas como marcador.",
+    "negatives_line_px": "Espessura (pixels) da linha nas imagens de fronteiras.",
+    "negatives_point_radius_px": "Raio (pixels) da marca de cada ponto nas imagens de pontos.",
     "random_seed": "Semente do k-means: o mesmo valor repete o mesmo resultado.",
 }
+
+
+# --------------------------------------------------------------------------- #
+# Parâmetros do programa antigo (medidas em mm) -> pixels/percentuais
+# --------------------------------------------------------------------------- #
+_LEGADO_COMPRIMENTO = {"min_region_thickness_mm": "min_region_thickness_pct", "min_border_length_mm": "min_border_length_pct",
+                       "smooth_sigma_mm": "smooth_sigma_pct", "simplify_tol_mm": "simplify_tol_pct",
+                       "triple_merge_dist_mm": "triple_merge_dist_pct"}
+
+
+def converter_legado(data: Dict[str, Any], aspecto: float = 0.75) -> Tuple[Dict[str, Any], Optional[float]]:
+    """Converte um parametros.json antigo da etapa 1 (medidas em mm, `width_mm`) para o formato atual.
+    Retorna (parâmetros novos, width_mm antigo ou None). `aspecto` = altura/largura da peça (para áreas)."""
+    if not any(k.endswith("_mm") or k.endswith("_mm2") or k in ("merge_regions", "negatives_px_per_mm") for k in data):
+        return data, None
+    d = {k: v for k, v in data.items() if not k.startswith("_")}
+    largura = float(d.pop("width_mm", P_LARGURA_ANTIGA))
+    d.pop("merge_regions", None)                       # agora fica em edicoes.json
+    for old, new in _LEGADO_COMPRIMENTO.items():
+        if old in d:
+            d[new] = float(d.pop(old)) / largura * 100.0
+    if "min_region_area_mm2" in d:
+        d["min_region_area_pct"] = float(d.pop("min_region_area_mm2")) / (largura * largura * aspecto) * 100.0
+    if "marker_max_area_mm2" in d:
+        d["marker_max_area_pct"] = float(d.pop("marker_max_area_mm2")) / (largura * largura * aspecto) * 100.0
+    d.pop("negatives_px_per_mm", None)
+    if "negatives_line_mm" in d:
+        d["negatives_line_px"] = max(1, int(round(float(d.pop("negatives_line_mm")) * 10)))
+    if "negatives_point_radius_mm" in d:
+        d["negatives_point_radius_px"] = max(2, int(round(float(d.pop("negatives_point_radius_mm")) * 10)))
+    return d, largura
+
+
+P_LARGURA_ANTIGA = 100.0

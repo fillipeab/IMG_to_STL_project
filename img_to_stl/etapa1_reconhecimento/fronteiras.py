@@ -122,12 +122,11 @@ class BorderTracer:
         return Chain(ch.label_a, ch.label_b, simp, ch.closed)
 
 
-def contract_short(chains: List[Chain], mpp: float, min_border_length_mm: float) -> List[Chain]:
+def contract_short(chains: List[Chain], min_px: float) -> List[Chain]:
     """Garante fronteiras contínuas. Uma fronteira curta entre duas junções NÃO é apagada (abriria
     uma fresta na rede): ela é "encolhida" — as duas junções viram uma só, no meio, e as demais
     fronteiras passam a terminar ali. Só somem laços livres curtos (ilhotas) e laços curtos presos
     a uma única junção."""
-    min_px = min_border_length_mm / mpp
     if min_px <= 0:
         return chains
 

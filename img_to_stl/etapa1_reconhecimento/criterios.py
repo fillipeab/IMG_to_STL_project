@@ -1,9 +1,9 @@
 """Fusão de regiões por critério (em vez de números): família, tamanho, cor.
 
-Uma "fusão" é um item de `merge_regions`: lista de números de região ([3, 7]) ou texto de critério:
+Uma "fusão" é um item da lista de edições (`edicoes.json`): lista de números de região ([3, 7]) ou texto de critério:
     "familia"            funde as regiões irmãs (mesma família) que se tocam
     "familia=2"          idem, só da família de número 2 (ou pelo nome)
-    "menores=50"         cada região com menos de 50 mm² vai para a vizinha de cor mais parecida
+    "menores=0.5"        cada região com menos de 0,5 % da área da imagem vai para a vizinha de cor mais parecida
     "parecidas=8"        vizinhas com diferença de cor (ΔE) menor que 8 viram uma só (as mais parecidas primeiro)
     "cor=verde,lilas"    todas as regiões de cada cor viram uma só ("cor=verde+lilas" = verde e lilás numa só)
 """
@@ -22,7 +22,7 @@ from .modelos import PlanarMap
 Fusao = Union[List[int], str]
 CRITERIOS = ("familia", "menores", "cor", "parecidas")
 # critérios com "limite aceitável" que o usuário pode ajustar: nome -> (descrição, unidade)
-LIMITES = {"menores": ("limite de área", "mm²"), "parecidas": ("limite de diferença de cor", "ΔE")}
+LIMITES = {"menores": ("limite de área", "% da imagem"), "parecidas": ("limite de diferença de cor", "ΔE")}
 
 
 def _norm(text: str) -> str:
@@ -31,7 +31,7 @@ def _norm(text: str) -> str:
 
 def parse_fusion(text: str, pmap: Optional[PlanarMap] = None) -> Fusao:
     """Texto digitado -> item de fusão. '3 7' / '3,7' / nomes de região -> [3, 7];
-    'familia', 'menores 50', 'menores=50', 'cor verde lilas' -> critério normalizado."""
+    'familia', 'menores 0.5', 'menores=0.5', 'cor verde lilas' -> critério normalizado."""
     t = _norm(text)
     if not t:
         raise ValueError("fusão vazia")
@@ -78,7 +78,7 @@ class _Sim:
     """Simula fusões de vizinhas (área e cor ponderadas) para os critérios com limite."""
 
     def __init__(self, regions, adj):
-        self.area = {r.id: r.area_mm2 for r in regions}
+        self.area = {r.id: r.area_px for r in regions}
         self.lab = {r.id: rgb_to_lab(r.color_rgb) for r in regions}
         self.ignored = {r.id: r.ignored for r in regions}
         self.nb = {k: set(v) for k, v in adj.items()}
@@ -150,9 +150,11 @@ def resolve_fusion(pmap: PlanarMap, entry: Fusao) -> List[List[int]]:
     elif kind in LIMITES:
         limit = float(arg.replace(",", "."))
         sim = _Sim(regions, adj)
+        if kind == "menores":                                   # o limite vem em % da área da imagem
+            limit_px = limit / 100.0 * sum(r.area_px for r in regions)
         if kind == "menores":
             while True:
-                small = [i for i in sim.nb if sim.area[i] < limit and sim.nb[i]]
+                small = [i for i in sim.nb if sim.area[i] < limit_px and sim.nb[i]]
                 if not small:
                     break
                 a = min(small, key=lambda i: sim.area[i])
@@ -168,7 +170,7 @@ def resolve_fusion(pmap: PlanarMap, entry: Fusao) -> List[List[int]]:
                 sim.absorb(best[1], best[2])
         groups = sim.groups()
         if not groups:
-            what = f"menos de {limit:g} mm²" if kind == "menores" else f"diferença de cor (ΔE) menor que {limit:g}"
+            what = f"menos de {limit:g} % da área" if kind == "menores" else f"diferença de cor (ΔE) menor que {limit:g}"
             raise ValueError(f"nenhuma região com {what} (e com vizinha) para fundir")
 
     elif kind == "cor":

@@ -5,7 +5,30 @@ Estes valores são usados quando você não escolhe outros. Para uma imagem espe
 ou o CLI interativo. Medidas em mm.
 """
 
-# ======================= PEÇA / BASE ======================= #
+# ======================= ESCALA / PEÇA / BASE ======================= #
+# Largura final da peça. A altura segue a proporção da imagem. É AQUI que o pixel vira milímetro:
+# a etapa 1 não conhece tamanho, então dá para refazer a escala quantas vezes quiser sem refazer a foto.
+LARGURA_PECA_MM = 100.0
+# Como a escala é decidida (etapa 2.0):
+#   "largura":      a peça tem LARGURA_PECA_MM de largura (padrão);
+#   "fator":        ESCALA_VALOR = mm por pixel da imagem original (ex.: 0.2 → 5 px por mm);
+#   "menor_trecho": a região mais fina da imagem (diâmetro do maior círculo que cabe nela) passa a ter
+#                   ESCALA_VALOR mm — garante que nenhuma região fique mais fina que isso;
+#   "caber":        a maior peça que cabe na mesa (MESA_MM), já descontado o cordão da moldura.
+ESCALA_MODO = "largura"
+ESCALA_VALOR = None
+# Mesa de impressão (largura, altura) em mm, usada no modo "caber".
+MESA_MM = [220.0, 220.0]
+# Exclusão física: região com menos área (mm²) que isso, NA ESCALA ESCOLHIDA, é improduzível. 0 = desligado.
+AREA_MIN_REGIAO_MM2 = 0.0
+# O que fazer com as improduzíveis: "avisar" (só lista no relatório) ou "fundir" (funde cada uma na vizinha
+# de cor mais parecida, como uma edição desfazível em edicoes.json).
+POLITICA_IMPRODUZIVEL = "avisar"
+# Modo rascunho: grade grossa (RASCUNHO_RESOLUCAO_MM) para conferir o modelo rápido; o STL sai como <nome>_rascunho.stl.
+RASCUNHO = False
+RASCUNHO_RESOLUCAO_MM = 0.3
+# Aviso (e só aviso) se o STL previsto passar deste número de triângulos.
+LIMITE_TRIANGULOS_AVISO = 8_000_000
 # Passo da grade de alturas. Menor = mais detalhe e arquivo maior.
 # 0,1 mm em 100x100 mm ≈ 200 MB; para testes use 0,2–0,3.
 RESOLUCAO_MM = 0.1
@@ -28,15 +51,19 @@ AMPLITUDE_TEXTURA_MM = 0.6
 # Raio de arredondamento da ponta dos traços triangulares. 0 = ponta viva.
 RAIO_APICE_MM = 0.1
 # Texturas que o programa usa na SUGESTÃO inicial (a lista completa: python -m img_to_stl --list-textures;
-# 0 = lisa, nunca é sugerida mas pode ser escolhida). Regiões vizinhas NUNCA repetem a textura e,
+# 0 = lisa: pertence ao fundo; sem fundo entra sozinha no fim do pool). Regiões vizinhas NUNCA repetem a textura e,
 # enquanto houver textura livre, nenhuma se repete. Quem decide é o arquivo texturas.json: edite lá
 # (ou no CLI interativo).
 TEXTURAS_PADRAO = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-# Região que fica LISA (textura 0) na sugestão automática, para descansar o olhar e poupar material:
-#   "externa": a maior região que toca a borda da imagem;  "maior": a maior região de todas;
-#   "nenhuma": nenhuma região lisa;  ou o NOME/número de uma região (ex.: "00_azul" ou "0").
-# Não se aplica quando já existe região de fundo (ignore_color, já lisa) ou lisa escolhida à mão.
-REGIAO_LISA = "externa"
+# Região LISA (textura 0). Regra: a lisa pertence de preferência ao fundo (sem fundo, vira textura comum). O fundo é a maior região que toca a moldura da imagem
+# e ocupa pelo menos FUNDO_MIN_PCT % da área; se nenhuma atende, não há fundo e a lisa
+# volta ao conjunto comum de texturas (no fim do pool). REGIAO_LISA:
+#   "auto":    aplica a regra acima (padrão);
+#   "nenhuma": nenhuma região lisa automática;
+#   ou o NOME/número de uma região (ex.: "00_azul" ou "0") escolhida por você como fundo lisa.
+# Regiões de fundo escolhidas (REGIOES_FUNDO / ignore_color) já são lisas e valem sempre.
+REGIAO_LISA = "auto"
+FUNDO_MIN_PCT = 25.0
 # Regiões de FUNDO decididas na etapa 2 (lisas e fora da base "silhueta"). None = as que a etapa 1 reconheceu
 # (cor de fundo). Lista de nomes ou números de região = só estas; [] = nenhuma.
 REGIOES_FUNDO = None

@@ -1,4 +1,4 @@
-"""ETAPA 2 — monta o relevo 2.5D (campo de alturas) a partir do `PlanarMap` e das texturas escolhidas.
+"""ETAPA 2 — monta o relevo 2.5D (campo de alturas) a partir do `MapaFisico` e das texturas escolhidas.
 
 Camadas combinadas por máximo, sobre uma placa de espessura `base_thickness_mm`:
   1. regiões: textura repetida em coordenadas globais, com zonas de exclusão ao redor de
@@ -18,7 +18,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from ..comum.geometria import smoothstep
-from ..etapa1_reconhecimento.modelos import InterestPoint, PlanarMap
+from .mapa_fisico import InterestPoint, MapaFisico
 from .atribuicao import TextureAssigner, TextureAssignment
 from .biblioteca import RidgeProfile, Texture, TextureLibrary, TextureTransform, TransformedTexture
 from .config import Etapa2Config
@@ -46,6 +46,22 @@ class HeightField:
                     + (c[1:-1, 1:-1] & ~c[1:-1, :-2]).sum() + (c[1:-1, 1:-1] & ~c[1:-1, 2:]).sum())
         return 4 * int(self.cells.sum()) + 2 * walls
 
+    # ---- arquivo intermediário 2.2 -> 3 (relevo.npz) ---- #
+    def save(self, path: str, meta: Optional[dict] = None) -> None:
+        """Grava o relevo: é a ÚNICA coisa que a etapa 3 precisa para gerar o STL."""
+        import json
+        cells = self.cells if self.cells is not None else np.zeros((0, 0), bool)
+        np.savez_compressed(path, z=self.z, dxdy=np.array([self.dx, self.dy], dtype=np.float64), cells=cells,
+                            meta=np.array(json.dumps(meta or {}, ensure_ascii=False)))
+
+    @classmethod
+    def load(cls, path: str) -> Tuple["HeightField", dict]:
+        import json
+        with np.load(path, allow_pickle=False) as f:
+            cells = f["cells"]
+            hf = cls(z=f["z"], dx=float(f["dxdy"][0]), dy=float(f["dxdy"][1]), cells=cells if cells.size else None)
+            return hf, json.loads(str(f["meta"]))
+
     def save_shaded_preview(self, path: str, max_side: int = 1600) -> None:
         """PNG de relevo sombreado (luz a noroeste) para conferir o resultado."""
         z = self.z
@@ -65,7 +81,7 @@ class HeightField:
 
 
 class ReliefBuilder:
-    def __init__(self, pmap: PlanarMap, config: Etapa2Config,
+    def __init__(self, pmap: MapaFisico, config: Etapa2Config,
                  manual: Optional[Dict[int, TextureAssignment]] = None):
         config.validate()
         self.pmap, self.cfg = pmap, config

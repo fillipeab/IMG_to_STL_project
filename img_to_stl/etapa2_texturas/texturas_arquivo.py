@@ -14,7 +14,7 @@ import hashlib
 import json
 from typing import Dict, List, Tuple
 
-from ..etapa1_reconhecimento.modelos import PlanarMap
+from .mapa_fisico import MapaFisico
 from .atribuicao import TextureAssignment
 from .especificacao import format_spec, parse_spec
 
@@ -24,12 +24,12 @@ LEIA_ME = ("Escolha a textura de cada região: \"nome/numero(distorcoes)\", ex.:
            "Em \"familias\", uma linha vale para todas as regiões irmãs que não têm linha própria em \"regioes\".")
 
 
-def signature(pmap: PlanarMap) -> str:
+def signature(pmap: MapaFisico) -> str:
     """Identifica o conjunto de regiões (muda se a etapa 1 for refeita com outro resultado)."""
     return hashlib.sha1("|".join(r.name for r in pmap.regions).encode()).hexdigest()[:10]
 
 
-def save_texture_file(path: str, pmap: PlanarMap, assignments: Dict[int, TextureAssignment],
+def save_texture_file(path: str, pmap: MapaFisico, assignments: Dict[int, TextureAssignment],
                       default_amplitude_mm: float) -> None:
     data = {"_leia_me": LEIA_ME, "_assinatura": signature(pmap),
             "regioes": {r.name: format_spec(assignments[r.id], default_amplitude_mm) for r in pmap.regions},
@@ -38,7 +38,7 @@ def save_texture_file(path: str, pmap: PlanarMap, assignments: Dict[int, Texture
         json.dump(data, f, indent=2, ensure_ascii=False)
 
 
-def load_texture_file(path: str, pmap: PlanarMap, default_amplitude_mm: float) -> Tuple[Dict[int, TextureAssignment], List[str]]:
+def load_texture_file(path: str, pmap: MapaFisico, default_amplitude_mm: float) -> Tuple[Dict[int, TextureAssignment], List[str]]:
     """Lê o arquivo -> ({id da região: TextureAssignment}, avisos). Erros de sintaxe levantam ValueError
     dizendo qual linha está errada."""
     with open(path, encoding="utf-8") as f:
@@ -78,7 +78,7 @@ def load_texture_file(path: str, pmap: PlanarMap, default_amplitude_mm: float) -
     return out, warnings
 
 
-def set_entry(path: str, key: str, spec: str, pmap: PlanarMap, default_amplitude_mm: float) -> None:
+def set_entry(path: str, key: str, spec: str, pmap: MapaFisico, default_amplitude_mm: float) -> None:
     """Muda UMA linha do texturas.json (região por nome ou número). Valida antes de gravar."""
     parse_spec(spec, default_amplitude_mm)                       # levanta ValueError se inválida
     with open(path, encoding="utf-8") as f:

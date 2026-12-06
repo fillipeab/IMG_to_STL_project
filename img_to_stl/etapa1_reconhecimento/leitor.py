@@ -40,36 +40,40 @@ class ImageReader:
         self.warnings = []
         rgb, (w0, h0) = self._load(image_path)
         h, w = rgb.shape[:2]
-        mm_per_px = self.cfg.width_mm / w
+        self._w, self._h = w, h                                 # medidas em % valem sobre a imagem de trabalho
 
         markers: List[Tuple[str, float, float]] = []
         if self.cfg.point_markers:
-            markers, erase = pts.detect_markers(rgb, self.cfg.point_markers, mm_per_px, self.cfg.marker_max_area_mm2)
+            markers, erase = pts.detect_markers(rgb, self.cfg.point_markers, self._area_px(self.cfg.marker_max_area_pct))
             rgb = pts.inpaint(rgb, erase)
 
         rgb = self._denoise(rgb)
         lab = cv2.cvtColor(rgb.astype(np.float32) / 255.0, cv2.COLOR_RGB2Lab)
         labels = self._initial_segmentation(lab)
-        labels = self._remove_thin(labels, mm_per_px)
-        labels = self._merge_regions(labels, lab, mm_per_px)
+        labels = self._remove_thin(labels)
+        labels = self._merge_regions(labels, lab)
 
-        pmap = PlanarMap(labels=labels, mm_per_px=mm_per_px, outer_frame=self.cfg.outer_frame)
-        pmap.regions = self._build_regions(labels, rgb, mm_per_px)
+        pmap = PlanarMap(labels=labels, outer_frame=self.cfg.outer_frame)
+        pmap.regions = self._build_regions(labels, rgb)
         self._name_regions(pmap.regions)
         pmap.families = self._build_families(pmap.regions)
         chains = self._build_borders(pmap)
         self._name_borders(pmap)
         pmap.points = self._build_points(pmap, chains, markers, (w0, h0), (w, h))
-        for entry in self.cfg.merge_regions:                    # fusões pedidas (em ordem)
-            try:
-                pmap = self.apply_fusion(pmap, entry)
-            except ValueError as e:                             # parâmetros mudaram: não derruba a etapa 1
-                self.warnings.append(f"fusão {entry!r} ignorada: {e}")
         return pmap
+
+    # ---- medidas relativas -> pixels da imagem de trabalho ---- #
+    def _len_px(self, pct: float) -> float:
+        """% da largura da imagem -> pixels."""
+        return pct / 100.0 * self._w
+
+    def _area_px(self, pct: float) -> float:
+        """% da área da imagem -> pixels²."""
+        return pct / 100.0 * self._w * self._h
 
     # ---- fusão escolhida pelo usuário ---- #
     def apply_fusion(self, pmap: PlanarMap, entry) -> PlanarMap:
-        """`entry`: lista de números de região ou critério ("familia", "menores=50", "cor=verde")."""
+        """`entry`: lista de números de região ou critério ("familia", "menores=0.5", "cor=verde")."""
         return self.merge_groups(pmap, resolve_fusion(pmap, entry))
 
     def merge(self, pmap: PlanarMap, group: List[int]) -> PlanarMap:
@@ -101,7 +105,7 @@ class ImageReader:
             comps.setdefault(find(i), []).append(i)
 
         old = pmap.regions
-        area = np.array([r.area_mm2 for r in old])
+        area = np.array([r.area_px for r in old])
         items = []                                              # (menor id do grupo, Region nova)
         for members in comps.values():
             if len(members) == 1:
@@ -112,14 +116,14 @@ class ImageReader:
             m = np.array(members)
             w = area[m] / area[m].sum()
             merged = Region(
-                id=-1, area_mm2=float(area[m].sum()),
+                id=-1, area_px=float(area[m].sum()),
                 color_rgb=tuple(int(round(c)) for c in (np.array([old[i].color_rgb for i in members]) * w[:, None]).sum(0)),
-                centroid_mm=tuple(float(c) for c in (np.array([old[i].centroid_mm for i in members]) * w[:, None]).sum(0)),
+                centroid_px=tuple(float(c) for c in (np.array([old[i].centroid_px for i in members]) * w[:, None]).sum(0)),
                 touches_frame=any(old[i].touches_frame for i in members),
                 ignored=old[members[int(np.argmax(area[m]))]].ignored)
             merged.color_name = color_name(merged.color_rgb)
             items.append((members[0], merged))
-        order = sorted(items, key=lambda t: -t[1].area_mm2)     # região 0 = a maior (empate: id menor)
+        order = sorted(items, key=lambda t: -t[1].area_px)     # região 0 = a maior (empate: id menor)
         newid = np.zeros(n, dtype=np.int32)
         regions = []
         for k, (first, r) in enumerate(order):
@@ -127,20 +131,19 @@ class ImageReader:
             regions.append(r)
             for i in comps[find(first)]:
                 newid[i] = k
-        out = PlanarMap(labels=newid[pmap.labels], mm_per_px=pmap.mm_per_px, outer_frame=pmap.outer_frame)
+        out = PlanarMap(labels=newid[pmap.labels], outer_frame=pmap.outer_frame)
+        self._w, self._h = out.size_px
         out.regions = regions
         self._name_regions(out.regions)
         out.families = self._build_families(out.regions)
         chains = self._build_borders(out)
         self._name_borders(out)
-        h = out.labels.shape[0]
-        mpp = out.mm_per_px
         for p in (q for q in pmap.points if not q.is_junction):
             p.id = len(out.points)
             out.points.append(p)
-        for x, y, regs in pts.junction_points(chains, lambda q: self._to_mm(q, mpp, h),
-                                              self.cfg.triple_min_regions, self.cfg.triple_merge_dist_mm):
-            out.points.append(InterestPoint(id=len(out.points), xy_mm=(float(x), float(y)),
+        for x, y, regs in pts.junction_points(chains, self.cfg.triple_min_regions,
+                                              self._len_px(self.cfg.triple_merge_dist_pct)):
+            out.points.append(InterestPoint(id=len(out.points), xy_px=(float(x), float(y)),
                                             classe=pts.junction_class(len(regs)), regions=tuple(regs)))
         return out
 
@@ -185,11 +188,11 @@ class ImageReader:
         return labels
 
     # ---- 4. estruturas finas (contornos pretos, serrilhado, texto) ---- #
-    def _remove_thin(self, labels: np.ndarray, mm_per_px: float) -> np.ndarray:
-        """Apaga componentes mais finos que `min_region_thickness_mm` e preenche o espaço com o
+    def _remove_thin(self, labels: np.ndarray) -> np.ndarray:
+        """Apaga componentes mais finos que `min_region_thickness_pct` e preenche o espaço com o
         rótulo vizinho mais próximo; a fronteira passa pelo meio do traço e fica contínua."""
-        t_mm = self.cfg.min_region_thickness_mm
-        if t_mm <= 0:
+        t_px = self._len_px(self.cfg.min_region_thickness_pct)
+        if t_px <= 0:
             return labels
         p = np.pad(labels, 1, mode="edge")
         c = p[1:-1, 1:-1]
@@ -197,8 +200,8 @@ class ImageReader:
         dt = cv2.distanceTransform((~boundary).astype(np.uint8), cv2.DIST_L2, 3)
         n = int(labels.max()) + 1
         max_dt = np.asarray(ndimage.maximum(dt, labels, index=np.arange(n)), dtype=float)
-        thickness_mm = (2.0 * max_dt + 1.0) * mm_per_px
-        thin = thickness_mm < t_mm
+        thickness_px = 2.0 * max_dt + 1.0
+        thin = thickness_px < t_px
         if not thin.any() or thin.all():
             return labels
         thin_px = thin[labels]
@@ -208,9 +211,9 @@ class ImageReader:
         return inv.reshape(out.shape).astype(np.int32)
 
     # ---- 5. fusão ---- #
-    def _merge_regions(self, labels: np.ndarray, lab: np.ndarray, mm_per_px: float) -> np.ndarray:
+    def _merge_regions(self, labels: np.ndarray, lab: np.ndarray) -> np.ndarray:
         graph = RegionGraph(labels, lab)
-        graph.merge_small(self.cfg.min_region_area_mm2 / mm_per_px ** 2)
+        graph.merge_small(self._area_px(self.cfg.min_region_area_pct))
         graph.merge_similar(self.cfg.color_tolerance, self.cfg.max_regions)
         roots = graph.roots()[labels]
         ids, counts = np.unique(roots, return_counts=True)
@@ -220,7 +223,7 @@ class ImageReader:
         return remap[roots]
 
     # ---- 6. regiões, nomes e famílias ---- #
-    def _build_regions(self, labels, rgb, mm_per_px) -> List[Region]:
+    def _build_regions(self, labels, rgb) -> List[Region]:
         n = int(labels.max()) + 1
         flat = labels.ravel()
         area = np.bincount(flat, minlength=n).astype(float)
@@ -239,8 +242,8 @@ class ImageReader:
             ignored = ignore_lab is not None and \
                 float(np.linalg.norm(rgb_to_lab(rgb_i) - ignore_lab)) < self.cfg.ignore_tolerance
             regions.append(Region(
-                id=i, area_mm2=float(area[i] * mm_per_px ** 2), color_rgb=rgb_i,
-                centroid_mm=(float(cx[i] * mm_per_px), float((h - cy[i]) * mm_per_px)),
+                id=i, area_px=float(area[i]), color_rgb=rgb_i,
+                centroid_px=(float(cx[i]), float(cy[i])),
                 color_name=color_name(rgb_i), touches_frame=i in frame, ignored=ignored))
         return regions
 
@@ -257,12 +260,12 @@ class ImageReader:
             r.name = f"{r.id:02d}_{slug(r.color_name)}{suffix}"
 
     def _build_families(self, regions: List[Region]) -> List[Family]:
-        groups = group_families([r.color_rgb for r in regions], [r.area_mm2 for r in regions],
+        groups = group_families([r.color_rgb for r in regions], [r.area_px for r in regions],
                                 self.cfg.family_tolerance)
         families = []
         for fid, members in enumerate(groups):
             members.sort()
-            big = max(members, key=lambda i: regions[i].area_mm2)
+            big = max(members, key=lambda i: regions[i].area_px)
             fam = Family(id=fid, name=f"familia_{fid:02d}_{slug(regions[big].color_name)}",
                          region_ids=members, color_rgb=regions[big].color_rgb)
             families.append(fam)
@@ -272,21 +275,16 @@ class ImageReader:
 
     # ---- 7. fronteiras ---- #
     def _build_borders(self, pmap: PlanarMap) -> List[Chain]:
-        cfg, mpp = self.cfg, pmap.mm_per_px
-        h = pmap.labels.shape[0]
-        chains = BorderTracer(pmap.labels, cfg.smooth_sigma_mm / mpp, cfg.simplify_tol_mm / mpp).trace()
-        chains = contract_short(chains, mpp, cfg.min_border_length_mm)
+        cfg = self.cfg
+        chains = BorderTracer(pmap.labels, self._len_px(cfg.smooth_sigma_pct), self._len_px(cfg.simplify_tol_pct)).trace()
+        chains = contract_short(chains, self._len_px(cfg.min_border_length_pct))
         for ch in chains:
             outer = ch.label_a == -1
             if outer and not cfg.outer_frame:
                 continue
             pmap.borders.append(Border(id=len(pmap.borders), region_a=ch.label_a, region_b=ch.label_b,
-                                       points_mm=self._to_mm(ch.pts_px, mpp, h), closed=ch.closed, outer=outer))
+                                       points_px=np.asarray(ch.pts_px, dtype=float), closed=ch.closed, outer=outer))
         return chains
-
-    @staticmethod
-    def _to_mm(p: np.ndarray, mpp: float, h_px: int) -> np.ndarray:
-        return np.stack([p[:, 0] * mpp, (h_px - p[:, 1]) * mpp], axis=1)
 
     @staticmethod
     def _name_borders(pmap: PlanarMap) -> None:
@@ -295,24 +293,22 @@ class ImageReader:
 
     # ---- 8. pontos ---- #
     def _build_points(self, pmap, chains, markers, original_px, work_px) -> List[InterestPoint]:
-        cfg, mpp = self.cfg, pmap.mm_per_px
-        W, H = pmap.size_mm
-        h = pmap.labels.shape[0]
+        cfg = self.cfg
+        w, h = work_px
         out: List[InterestPoint] = []
 
         def add(classe, x, y, nome=None, regions=()):
-            out.append(InterestPoint(id=len(out), xy_mm=(float(x), float(y)), classe=classe, nome=nome,
+            out.append(InterestPoint(id=len(out), xy_px=(float(x), float(y)), classe=classe, nome=nome,
                                      regions=tuple(regions)))
 
         for classe, x_px, y_px in markers:                      # marcadores: pixels de trabalho
-            add(classe, x_px * mpp, (h - y_px) * mpp)
+            add(classe, x_px, y_px)
         if cfg.points_file:
-            for classe, nome, x, y in pts.load_points_file(cfg.points_file, (W, H), original_px):
-                if 0 <= x <= W and 0 <= y <= H:
+            for classe, nome, x, y in pts.load_points_file(cfg.points_file, original_px, work_px):
+                if 0 <= x <= w and 0 <= y <= h:
                     add(classe, x, y, nome)
                 else:
-                    self.warnings.append(f"ponto '{nome or classe}' fora da peça ({x:.1f}, {y:.1f} mm): ignorado")
-        for x, y, regs in pts.junction_points(chains, lambda p: self._to_mm(p, mpp, h),
-                                              cfg.triple_min_regions, cfg.triple_merge_dist_mm):
+                    self.warnings.append(f"ponto '{nome or classe}' fora da imagem ({x:.0f}, {y:.0f} px): ignorado")
+        for x, y, regs in pts.junction_points(chains, cfg.triple_min_regions, self._len_px(cfg.triple_merge_dist_pct)):
             add(pts.junction_class(len(regs)), x, y, regions=regs)
         return out

@@ -1,7 +1,7 @@
 """Negativos da etapa 1: regiões (nomeadas/numeradas), famílias, fronteiras e pontos por classe.
 
-Branco sobre preto, todos com o mesmo enquadramento (a peça exata) e a mesma escala.
-Servem para conferir a leitura e como máscaras em CAD/editores de imagem.
+Branco sobre preto, todos com o mesmo enquadramento (a imagem de trabalho) e o tamanho dela:
+1 pixel = 1 pixel, sem reamostrar. Servem para conferir a leitura e como máscaras em CAD/editores.
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from ..comum.arquivos import ensure, slug
 from .config import Etapa1Config
 from .modelos import PlanarMap
 
-MAX_SIDE_PX = 4000
 # cor (BGR) de cada classe nas imagens coloridas; classes novas ganham cores do ciclo
 _CORES_CLASSE = {"triplice": (0, 200, 255), "multiplo": (255, 0, 200), "capital": (0, 0, 255),
                  "cidade": (255, 120, 0), "ponto": (0, 160, 0)}
@@ -33,40 +32,36 @@ def class_color(classe: str, _cache: Dict[str, Tuple[int, int, int]] = {}) -> Tu
 class NegativeRenderer:
     def __init__(self, pmap: PlanarMap, cfg: Etapa1Config):
         self.pmap, self.cfg = pmap, cfg
-        self.W, self.H = pmap.size_mm
-        self.ppm = min(float(cfg.negatives_px_per_mm), MAX_SIDE_PX / max(self.W, self.H))
-        self.nx, self.ny = max(1, int(round(self.W * self.ppm))), max(1, int(round(self.H * self.ppm)))
+        self.nx, self.ny = pmap.size_px
+        self.line = max(1, int(cfg.negatives_line_px))
+        self.radius = max(2, int(cfg.negatives_point_radius_px))
 
-    def _px(self, pts_mm) -> np.ndarray:
-        p = np.asarray(pts_mm, dtype=float).reshape(-1, 2)
-        return np.stack([p[:, 0] * self.ppm, (self.H - p[:, 1]) * self.ppm], axis=1)
+    def _px(self, pts) -> np.ndarray:
+        return np.asarray(pts, dtype=float).reshape(-1, 2)
 
     def label_image(self) -> np.ndarray:
-        cols = (np.arange(self.nx) + 0.5) / self.ppm
-        rows = self.H - (np.arange(self.ny) + 0.5) / self.ppm
-        X, Y = np.meshgrid(cols, rows)
-        return self.pmap.label_at(X, Y).astype(np.int32)
+        return self.pmap.labels.astype(np.int32)
 
     def borders_layer(self) -> np.ndarray:
         img = np.zeros((self.ny, self.nx), np.uint8)
-        thick = max(1, int(round(self.cfg.negatives_line_mm * self.ppm)))
+        thick = self.line
         for b in self.pmap.borders:
-            if len(b.points_mm) >= 2:
-                p = np.round(self._px(b.points_mm)).astype(np.int32).reshape(-1, 1, 2)
+            if len(b.points_px) >= 2:
+                p = np.round(self._px(b.points_px)).astype(np.int32).reshape(-1, 1, 2)
                 cv2.polylines(img, [p], b.closed, 255, thick, cv2.LINE_8)
         return img
 
     def points_layer(self, points) -> np.ndarray:
         img = np.zeros((self.ny, self.nx), np.uint8)
-        r = max(2, int(round(self.cfg.negatives_point_radius_mm * self.ppm)))
+        r = self.radius
         for p in points:
-            c = self._px(p.xy_mm)[0]
+            c = self._px(p.xy_px)[0]
             cv2.circle(img, (int(round(c[0])), int(round(c[1]))), r, 255, -1, cv2.LINE_8)
         return img
 
     # ---- imagens com marcação (numeração) ---- #
     def _label_text(self, img, text, xy, color=(255, 255, 255), scale=None):
-        scale = scale or max(0.4, 0.5 * self.ppm / 10.0 * 1.0)
+        scale = scale or max(0.4, 0.5 * max(self.nx, self.ny) / 1000.0)
         thick = max(1, int(round(scale * 2)))
         (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
         org = (int(xy[0] - tw / 2), int(xy[1] + th / 2))
@@ -75,23 +70,23 @@ class NegativeRenderer:
 
     def borders_numbered(self, borders_img: np.ndarray) -> np.ndarray:
         img = cv2.cvtColor((borders_img // 3).astype(np.uint8), cv2.COLOR_GRAY2BGR)
-        thick = max(1, int(round(self.cfg.negatives_line_mm * self.ppm)))
+        thick = self.line
         for b in self.pmap.borders:
-            if len(b.points_mm) >= 2:
-                p = np.round(self._px(b.points_mm)).astype(np.int32).reshape(-1, 1, 2)
+            if len(b.points_px) >= 2:
+                p = np.round(self._px(b.points_px)).astype(np.int32).reshape(-1, 1, 2)
                 cv2.polylines(img, [p], b.closed, (255, 255, 255), thick, cv2.LINE_8)
         for b in self.pmap.borders:
-            if b.outer or len(b.points_mm) < 2:
+            if b.outer or len(b.points_px) < 2:
                 continue
-            mid = self._px(b.points_mm[len(b.points_mm) // 2])[0]
+            mid = self._px(b.points_px[len(b.points_px) // 2])[0]
             self._label_text(img, f"F{b.id}", mid, (0, 220, 255))
         return img
 
     def points_marked(self, base_gray: np.ndarray) -> np.ndarray:
         img = cv2.cvtColor(base_gray, cv2.COLOR_GRAY2BGR)
-        r = max(3, int(round(self.cfg.negatives_point_radius_mm * self.ppm)))
+        r = max(3, self.radius)
         for p in self.pmap.points:
-            c = self._px(p.xy_mm)[0]
+            c = self._px(p.xy_px)[0]
             col = class_color(p.classe)
             cv2.circle(img, (int(round(c[0])), int(round(c[1]))), r, col, -1, cv2.LINE_AA)
             cv2.circle(img, (int(round(c[0])), int(round(c[1]))), r, (255, 255, 255), 1, cv2.LINE_AA)
