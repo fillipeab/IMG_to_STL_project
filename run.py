@@ -16,10 +16,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from img_to_stl.cli import main  # noqa: E402
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
-    from img_to_stl.comandos import ALIAS, COMANDOS  # noqa: E402
-    if args and (args[0] in ("projeto", "projetos") or args[0] in COMANDOS or args[0] in ALIAS):
-        sys.exit(main(args))             # comandos por objeto: sem interação
-    if "--auto" not in args and "--interativo" not in args and "-i" not in args:
-        args.append("--interativo")      # IDEs nem sempre se declaram terminal: força o modo interativo
-    sys.exit(main(args))
+    try:
+        args = sys.argv[1:]
+        from img_to_stl.comandos import ALIAS, COMANDOS  # noqa: E402
+        if args and (args[0] in ("projeto", "projetos") or args[0] in COMANDOS or args[0] in ALIAS):
+            sys.exit(main(args))             # comandos por objeto: sem interação
+        if "--auto" not in args and "--interativo" not in args and "-i" not in args:
+            args.append("--interativo")      # IDEs nem sempre se declaram terminal: força o modo interativo
+        sys.exit(main(args))
+    except KeyboardInterrupt:
+        print("")
+        print("Interrompido pelo usuário")
+        print("Até mais!")
+        print(":p\n")

@@ -92,8 +92,9 @@ class ImageToStl:
     def stl_novo(self, proj: str, rascunho: bool) -> str:
         """Caminho NOVO a cada exportação: <nome>_<AAAAMMDD-HHMMSS>_<largura>mm[_rascunho].stl. Nunca sobrescreve."""
         meta = HeightField.load(os.path.join(proj, PASTA_ETAPA2, "relevo.npz"))[1]
-        larg = round(meta["largura_mm"] * self.config.etapa3.ampliar_fator, 1)   # largura FINAL, já com 'ampliar'
-        corpo = f"{self._prefixo_stl(proj)}_{time.strftime('%Y%m%d-%H%M%S')}_{larg:g}mm"
+        f = self.config.etapa3.ampliar_fator                      # "ampliar tudo" vale para os dois lados
+        dim = f"({meta['largura_mm'] * f:.0f}x{meta['altura_mm'] * f:.0f})mm"
+        corpo = f"{self._prefixo_stl(proj)}_{time.strftime('%Y-%m-%d_%H-%M-%S')}_{dim}"
         suf = "_rascunho" if rascunho else ""
         caminho, i = corpo + suf + ".stl", 2
         while os.path.exists(caminho):                       # duas exportações no mesmo segundo
