@@ -11,6 +11,7 @@ saidas/<nome>.stl                    só os STL prontos para imprimir (gravados 
 from __future__ import annotations
 
 import datetime
+import time
 import glob
 import os
 import shutil
@@ -85,12 +86,28 @@ class ImageToStl:
             name, i = f"{base}_{i}", i + 1
         return name
 
-    def stl_path(self, proj: str, rascunho: Optional[bool] = None) -> str:
-        """STL do projeto. `rascunho=None` = conforme a configuração de agora (modo rascunho grava <nome>_rascunho.stl)."""
-        rascunho = self.config.etapa2.rascunho if rascunho is None else rascunho
-        sufixo = "_rascunho" if rascunho else ""
-        return os.path.join(self.config.stl_dir, os.path.basename(os.path.normpath(proj)) + sufixo + ".stl")
+    def _prefixo_stl(self, proj: str) -> str:
+        return os.path.join(self.config.stl_dir, os.path.basename(os.path.normpath(proj)))
 
+    def stl_novo(self, proj: str, rascunho: bool) -> str:
+        """Caminho NOVO a cada exportação: <nome>_<AAAAMMDD-HHMMSS>_<largura>mm[_rascunho].stl. Nunca sobrescreve."""
+        meta = HeightField.load(os.path.join(proj, PASTA_ETAPA2, "relevo.npz"))[1]
+        larg = round(meta["largura_mm"] * self.config.etapa3.ampliar_fator, 1)   # largura FINAL, já com 'ampliar'
+        corpo = f"{self._prefixo_stl(proj)}_{time.strftime('%Y%m%d-%H%M%S')}_{larg:g}mm"
+        suf = "_rascunho" if rascunho else ""
+        caminho, i = corpo + suf + ".stl", 2
+        while os.path.exists(caminho):                       # duas exportações no mesmo segundo
+            caminho, i = f"{corpo}-{i}{suf}.stl", i + 1
+        return caminho
+
+    def stl_path(self, proj: str, rascunho: Optional[bool] = None) -> str:
+        """Último STL exportado do projeto (o mais recente), ou o caminho legado se ainda não houver nenhum."""
+        rascunho = self.config.etapa2.rascunho if rascunho is None else rascunho
+        pref = self._prefixo_stl(proj)
+        achados = [p for p in glob.glob(glob.escape(pref) + "_[0-9]*mm*.stl")
+                   if p.endswith("_rascunho.stl") == bool(rascunho)]
+        return max(achados, key=os.path.getmtime) if achados else pref + ("_rascunho" if rascunho else "") + ".stl"
+    
     def status(self, proj: str) -> Dict[str, bool]:
         return {"etapa1": os.path.isfile(os.path.join(proj, PASTA_ETAPA1, "resultado.json")),
                 "etapa2": os.path.isfile(os.path.join(proj, PASTA_ETAPA2, "relevo.npz")),
@@ -247,7 +264,7 @@ class ImageToStl:
         e3 = Etapa3(self.config.etapa3, self.log)
         relevo = os.path.join(proj, PASTA_ETAPA2, "relevo.npz")
         rascunho = self._relevo_rascunho(relevo)
-        mesh, self.relatorio_etapa3 = e3.run(relevo, os.path.join(proj, PASTA_ETAPA3), self.stl_path(proj, rascunho))
+        mesh, self.relatorio_etapa3 = e3.run(relevo, os.path.join(proj, PASTA_ETAPA3), self.stl_novo(proj, rascunho))
         self._registrar(proj, Etapa3)
         return mesh
 
