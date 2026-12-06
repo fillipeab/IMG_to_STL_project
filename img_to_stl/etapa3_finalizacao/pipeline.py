@@ -13,8 +13,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from ..comum.arquivos import ensure
-from ..comum.etapa import Etapa
+from ..comum_a_todas.arquivos import ensure
+from ..comum_a_todas.etapa import Etapa
 from ..etapa2_texturas.relevo import HeightField
 from ..etapa2_texturas.stl import HeightfieldMesher, Mesh
 from .config import AJUDA, Etapa3Config

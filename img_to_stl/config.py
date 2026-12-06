@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict
 
-from .comum.config_io import read_json, with_notes
+from .comum_a_todas.config_io import read_json, with_notes
 from .etapa1_reconhecimento import parametros as P1
 from .etapa1_reconhecimento.config import AJUDA as AJUDA1, Etapa1Config, converter_legado
 from .etapa2_texturas.config import AJUDA as AJUDA2, Etapa2Config

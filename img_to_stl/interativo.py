@@ -15,7 +15,7 @@ import os
 from dataclasses import asdict, fields
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .comum.arquivos import slug
+from .comum_a_todas.arquivos import slug
 from .etapa1_reconhecimento.criterios import LIMITES, limit_of, parse_fusion, resolve_fusion, with_limit
 from .config import PipelineConfig
 from .etapa1_reconhecimento.config import AJUDA as AJUDA1

@@ -15,7 +15,7 @@ from typing import Dict, List, Optional, Sequence, Union
 
 import numpy as np
 
-from ..comum.arquivos import slug
+from ..comum_a_todas.arquivos import slug
 from .cores import rgb_to_lab
 from .modelos import PlanarMap
 

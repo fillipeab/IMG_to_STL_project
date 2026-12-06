@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..comum.config_io import dataclass_from_dict, read_json, to_json_file
+from ..comum_a_todas.config_io import dataclass_from_dict, read_json, to_json_file
 from . import parametros as P
 
 

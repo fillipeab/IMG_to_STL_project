@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict
 
-from ..comum.config_io import dataclass_from_dict, read_json, to_json_file
+from ..comum_a_todas.config_io import dataclass_from_dict, read_json, to_json_file
 
 AJUDA: Dict[str, str] = {
     "ampliar_fator": "Escala final 'ampliar tudo': multiplica a malha inteira (largura, altura e relevo, incluindo o tamanho das texturas). "

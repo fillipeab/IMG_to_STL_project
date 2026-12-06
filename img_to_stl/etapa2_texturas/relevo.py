@@ -17,7 +17,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from ..comum.geometria import smoothstep
+from ..comum_a_todas.geometria import smoothstep
 from .mapa_fisico import InterestPoint, MapaFisico
 from .atribuicao import TextureAssigner, TextureAssignment
 from .biblioteca import RidgeProfile, Texture, TextureLibrary, TextureTransform, TransformedTexture

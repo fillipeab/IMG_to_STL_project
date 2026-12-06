@@ -11,7 +11,7 @@ from typing import Dict, Tuple
 import cv2
 import numpy as np
 
-from ..comum.arquivos import ensure, slug
+from ..comum_a_todas.arquivos import ensure, slug
 from .config import Etapa1Config
 from .modelos import PlanarMap
 

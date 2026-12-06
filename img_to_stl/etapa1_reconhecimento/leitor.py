@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from ..comum.arquivos import slug
+from ..comum_a_todas.arquivos import slug
 from .config import Etapa1Config
 from .criterios import resolve_fusion
 from .cores import color_name, group_families, rgb_to_lab

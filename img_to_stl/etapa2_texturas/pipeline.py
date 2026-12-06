@@ -9,8 +9,8 @@ import os
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from ..comum.arquivos import ensure
-from ..comum.etapa import Etapa
+from ..comum_a_todas.arquivos import ensure
+from ..comum_a_todas.etapa import Etapa
 from .mapa_fisico import MapaFisico, para_fisico
 from .atribuicao import TextureAssigner, TextureAssignment
 from .biblioteca import TextureLibrary

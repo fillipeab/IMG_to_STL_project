@@ -7,7 +7,7 @@ import numpy as np
 
 from helpers import _demo, _fast_cfg
 from img_to_stl import ImageToStl
-from img_to_stl.comum.manifesto import impressao
+from img_to_stl.comum_a_todas.manifesto import impressao
 from img_to_stl.etapa2_texturas.relevo import HeightField
 from img_to_stl.etapa2_texturas.stl import HeightfieldMesher
 from img_to_stl.etapa3_finalizacao import Etapa3Config

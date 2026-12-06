@@ -7,7 +7,7 @@ import numpy as np
 
 from helpers import _demo, _fast_cfg
 from img_to_stl import ImageToStl, PlanarMap
-from img_to_stl.comum.manifesto import impressao
+from img_to_stl.comum_a_todas.manifesto import impressao
 from img_to_stl.etapa1_reconhecimento import Etapa1
 from img_to_stl.etapa1_reconhecimento.modelos import Border, Family, InterestPoint, Region
 from img_to_stl.etapa2_texturas.mapa_fisico import MapaFisico, para_fisico

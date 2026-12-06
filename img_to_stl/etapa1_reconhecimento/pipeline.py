@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from typing import Callable, Optional
 
-from ..comum.etapa import Etapa
+from ..comum_a_todas.etapa import Etapa
 from .config import Etapa1Config
 from .leitor import ImageReader
 from .modelos import PlanarMap

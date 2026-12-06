@@ -17,11 +17,11 @@ import shutil
 from typing import Callable, Dict, List, Optional
 
 from . import __version__
-from .comum.arquivos import ensure, image_stem, slug
-from .comum.edicoes import ListaEdicoes
-from .comum.manifesto import Manifesto
+from .comum_a_todas.arquivos import ensure, image_stem, slug
+from .comum_a_todas.edicoes import ListaEdicoes
+from .comum_a_todas.manifesto import Manifesto
 from .config import PipelineConfig
-from .comum.config_io import read_json
+from .comum_a_todas.config_io import read_json
 from .etapa1_reconhecimento import Etapa1, Etapa1Config, PlanarMap
 from .etapa1_reconhecimento.config import converter_legado
 from .etapa1_reconhecimento.leitor import ImageReader

@@ -8,7 +8,7 @@ from typing import List
 import cv2
 import numpy as np
 
-from ..comum.arquivos import ensure
+from ..comum_a_todas.arquivos import ensure
 from .config import AJUDA, Etapa1Config
 from .modelos import PlanarMap
 from .negativos import NegativeRenderer, class_color

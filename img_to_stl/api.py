@@ -29,7 +29,7 @@ import os
 from typing import Any, Callable, Dict, Iterable, List, Optional, Union
 
 from . import __version__
-from .comum.config_io import read_json
+from .comum_a_todas.config_io import read_json
 from .config import PipelineConfig
 from .etapa1_reconhecimento.criterios import parse_fusion, resolve_fusion
 from .etapa1_reconhecimento.relatorio import relatorio as relatorio_etapa1, texto as texto_etapa1
